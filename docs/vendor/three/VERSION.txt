@@ -1,0 +1,2 @@
+three.js r170 (npm three@0.170.0), copied unmodified. MIT license, see LICENSE.
+Only the files the viewer imports are copied.

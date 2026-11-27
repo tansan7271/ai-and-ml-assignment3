@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>계단 내려가기 3D 모션 데이터 후처리</title>
+<link rel="stylesheet" href="css/viewer.css">
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.min.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+<script>
+// 뷰어를 시작하지 못하면 두 화면 가운데 표시에 이유를 적는다 (main.js도 이 함수를 쓴다)
+function viewerFail(msg) {
+  document.querySelectorAll('[data-role="loading"]').forEach(function (e) { e.textContent = msg; e.hidden = false; e.classList.add('fail'); });
+}
+window.addEventListener('error', function () {
+  if (!window.viewerStarted) viewerFail('뷰어 파일을 불러오지 못했습니다. 페이지를 새로 고쳐 주세요.');
+}, true);
+document.addEventListener('DOMContentLoaded', function () {
+  var ok = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap');
+  if (!ok) viewerFail('이 브라우저에서는 뷰어를 실행할 수 없습니다. 최신 브라우저에서 열어 주세요.');
+});
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>계단 내려가기 3D 모션 데이터 후처리</h1>
+    <p>제공 방법과 추가 후처리 결과 비교</p>
+  </div>
+  <div class="top-tools">
+    <div class="guide-cam"><span>드래그: 회전 · 휠: 확대</span><button type="button" class="toggle" id="btn-home">시점 초기화</button></div>
+    <div class="seg" id="view-mode" role="group" aria-label="보기 방식">
+      <button type="button" data-mode="skeleton">뼈대</button>
+      <button type="button" data-mode="model" disabled>사람 모델</button>
+      <button type="button" data-mode="both" disabled>둘 다</button>
+      <span class="seg-note" id="model-note">사람 모델 불러오는 중</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="picker">
+    <div class="picker-inner open" id="picker">
+      <button type="button" class="picker-head" id="picker-toggle" aria-expanded="true" aria-controls="picker-body"><span class="picker-label">영상</span> <span id="current-clip">불러오는 중</span></button>
+      <div class="picker-body" id="picker-body">
+      <div class="filters">
+        <div class="filter"><span class="filter-name">동작</span><div class="chips" id="f-cls"></div></div>
+        <div class="filter"><span class="filter-name">촬영 위치</span><div class="chips" id="f-place"></div></div>
+        <div class="filter"><span class="filter-name">옷</span><div class="chips" id="f-cloth"></div></div>
+      </div>
+      <p class="count" id="clip-count"></p>
+      <ul class="clip-list" id="clip-list"></ul>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <noscript><p class="error">이 뷰어는 JavaScript가 필요합니다.</p></noscript>
+    <div class="guide">
+      <p>왼쪽은 제공 방법, 오른쪽은 실험 A~F를 앞 단계에 하나씩 더한 결과입니다. 옅은 선은 최근 자세의 잔상이라 떨림이 크면 번져 보이고, 빨간 관절은 가려졌다고 본 관절입니다. 계단과 사람 모델은 시각화를 위한 추정입니다. 계단은 +F 결과로 추정해 두 화면에 똑같이 그렸으므로 왼쪽 사람이 계단에 묻혀 보일 수 있습니다.</p>
+    </div>
+    <div class="panes">
+      <section class="pane" id="pane-left">
+        <div class="pane-head">
+          <div class="pane-title"><i class="swatch"></i>제공 방법</div>
+          <p class="pane-desc" id="desc-left"></p>
+        </div>
+        <div class="pane-view" id="view-left">
+          <div class="readout" data-role="readout"></div>
+          <div class="occl-legend" data-role="occl-legend" hidden><i></i><span></span></div>
+          <div class="pane-note" data-role="stairs-note" hidden>이 영상은 계단을 추정하지 못해 표시하지 않습니다.</div>
+          <div class="notice" data-role="missing" hidden>검출되지 않은 프레임</div>
+          <div class="notice loading" data-role="loading" role="status">불러오는 중…</div>
+        </div>
+      </section>
+      <section class="pane" id="pane-right">
+        <div class="pane-head">
+          <div class="pane-title"><i class="swatch"></i>추가 후처리 <span class="stage-label" id="stage-label"></span></div>
+          <div class="seg small" id="stage-buttons" role="group" aria-label="실험 단계"></div>
+          <p class="pane-desc" id="desc-right"></p>
+        </div>
+        <div class="pane-view" id="view-right">
+          <div class="readout" data-role="readout"></div>
+          <div class="occl-legend" data-role="occl-legend" hidden><i></i><span></span></div>
+          <div class="pane-note" data-role="stairs-note" hidden>이 영상은 계단을 추정하지 못해 표시하지 않습니다.</div>
+          <div class="notice" data-role="missing" hidden>검출되지 않은 프레임</div>
+          <div class="notice loading" data-role="loading" role="status">불러오는 중…</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="transport">
+      <button type="button" class="icon" id="btn-play" aria-label="재생" title="재생 / 일시정지 (스페이스)"></button>
+      <button type="button" class="icon" id="btn-prev" aria-label="이전 프레임" title="이전 프레임 (←)"></button>
+      <button type="button" class="icon" id="btn-next" aria-label="다음 프레임" title="다음 프레임 (→)"></button>
+      <input type="range" id="scrub" min="0" max="0" step="1" value="0" aria-label="시간">
+      <span class="time" id="time-readout">-</span>
+      <div class="transport-opts">
+        <div class="seg small" id="speed" role="group" aria-label="재생 속도">
+          <button type="button" data-speed="0.25">0.25×</button>
+          <button type="button" data-speed="0.5">0.5×</button>
+          <button type="button" data-speed="1">1×</button>
+        </div>
+        <button type="button" class="toggle" id="btn-loop" title="끝까지 재생하면 처음부터 다시 재생합니다.">반복</button>
+        <span class="opt-group">
+          <button type="button" class="toggle" id="btn-trail" title="지난 자세를 옅게 겹쳐 그립니다. 떨림이 크면 선이 번져 보입니다. 실제 걸음의 움직임도 함께 보입니다.">잔상</button>
+          <button type="button" class="toggle more" id="btn-trail-opts" aria-expanded="false" aria-controls="trail-pop" aria-label="잔상 길이와 진하기" title="잔상 길이와 진하기"><svg viewBox="0 0 12 12"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <div class="popover" id="trail-pop" hidden>
+            <div class="pop-row"><span class="pop-label">길이</span><span class="seg small" id="trail-length" role="group" aria-label="잔상 길이"></span></div>
+            <div class="pop-row"><span class="pop-label">진하기</span><span class="seg small" id="trail-strength" role="group" aria-label="잔상 진하기"></span></div>
+          </div>
+        </span>
+        <button type="button" class="toggle" id="btn-occl" title="visibility가 0.5 미만이라 가려졌다고 본 관절을 빨간색으로 표시합니다.">가림 표시</button>
+        <button type="button" class="toggle" id="btn-stairs" title="데이터에는 계단 위치가 없습니다. 발이 닿는 순간과 영상 속 사람의 위치로 계단을 추정해 그렸습니다. 두 화면 모두 +F 결과로 추정한 같은 계단입니다.">계단</button>
+      </div>
+    </div>
+    <p class="error" id="error" role="alert" hidden></p>
+  </main>
+</div>
+
+<footer class="foot">
+  <span>사람 모델: Quaternius (CC0)</span>
+  <span>three.js (MIT)</span>
+  <a href="https://github.com/tansan7271/ai-and-ml-assignment3">GitHub 저장소</a>
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
