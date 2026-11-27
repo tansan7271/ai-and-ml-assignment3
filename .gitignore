@@ -1,0 +1,5 @@
+# 영상(얼굴)·재생성 결과·캐시는 git에 넣지 않음. 키포인트 npz는 뷰어 데이터 재현용으로 포함
+data/raw_videos/
+data/processed/
+__pycache__/
+.DS_Store
